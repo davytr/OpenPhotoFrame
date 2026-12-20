@@ -224,7 +224,7 @@ class JsonConfigService extends ConfigProvider {
   }
 
   @override
-  String get activeSourceType => _config['active_source'] ?? '';
+  String get activeSourceType => _config['active_source'] ?? 'device_photos';
   
   @override
   set activeSourceType(String value) {
@@ -245,7 +245,7 @@ class JsonConfigService extends ConfigProvider {
   
   // Slideshow settings with defaults
   @override
-  int get slideDurationSeconds => _config['slide_duration_seconds'] ?? 600;
+  int get slideDurationSeconds => _config['slide_duration_seconds'] ?? 30;
   
   @override
   set slideDurationSeconds(int value) {
@@ -299,7 +299,7 @@ class JsonConfigService extends ConfigProvider {
   }
   
   @override
-  bool get autostartOnBoot => _config['autostart_on_boot'] ?? false;
+  bool get autostartOnBoot => _config['autostart_on_boot'] ?? true;
   
   @override
   set autostartOnBoot(bool value) {
@@ -307,7 +307,7 @@ class JsonConfigService extends ConfigProvider {
   }
   
   @override
-  bool get keepAliveEnabled => _config['keep_alive_enabled'] ?? false;
+  bool get keepAliveEnabled => _config['keep_alive_enabled'] ?? true;
 
   @override
   set keepAliveEnabled(bool value) {
@@ -316,7 +316,7 @@ class JsonConfigService extends ConfigProvider {
 
   // Auto-update settings
   @override
-  bool get autoUpdateEnabled => _config['auto_update_enabled'] ?? false;
+  bool get autoUpdateEnabled => _config['auto_update_enabled'] ?? true;
 
   @override
   set autoUpdateEnabled(bool value) {
@@ -324,7 +324,7 @@ class JsonConfigService extends ConfigProvider {
   }
 
   @override
-  bool get autoUpdateSilent => _config['auto_update_silent'] ?? false;
+  bool get autoUpdateSilent => _config['auto_update_silent'] ?? true;
 
   @override
   set autoUpdateSilent(bool value) {
@@ -386,7 +386,7 @@ class JsonConfigService extends ConfigProvider {
   
   // Display schedule settings (day/night mode)
   @override
-  bool get scheduleEnabled => _config['schedule_enabled'] ?? false;
+  bool get scheduleEnabled => _config['schedule_enabled'] ?? true;
   
   @override
   set scheduleEnabled(bool value) {
@@ -394,7 +394,7 @@ class JsonConfigService extends ConfigProvider {
   }
   
   @override
-  int get dayStartHour => _config['day_start_hour'] ?? 8;
+  int get dayStartHour => _config['day_start_hour'] ?? 7;
   
   @override
   set dayStartHour(int value) {
@@ -410,7 +410,7 @@ class JsonConfigService extends ConfigProvider {
   }
   
   @override
-  int get nightStartHour => _config['night_start_hour'] ?? 22;
+  int get nightStartHour => _config['night_start_hour'] ?? 21;
   
   @override
   set nightStartHour(int value) {
@@ -450,7 +450,7 @@ class JsonConfigService extends ConfigProvider {
   }
   
   @override
-  bool get useNativeScreenOff => _config['use_native_screen_off'] ?? false;
+  bool get useNativeScreenOff => _config['use_native_screen_off'] ?? true;
   
   @override
   set useNativeScreenOff(bool value) {

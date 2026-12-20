@@ -42,15 +42,15 @@ class UpdateService extends ChangeNotifier with WidgetsBindingObserver {
   })  : _config = configProvider,
         _dio = dio ?? Dio();
 
-  static const _owner = 'micw';
+  static const _owner = 'davytr';
   static const _repo = 'OpenPhotoFrame';
 
   /// Periodic fallback interval while the app keeps running.
-  static const _checkInterval = Duration(hours: 8);
+  static const _checkInterval = Duration(hours: 2);
 
   /// Minimum gap between opportunistic checks (app start / resume) so frequent
   /// restarts or wake-ups don't hammer GitHub.
-  static const _minCheckGap = Duration(hours: 4);
+  static const _minCheckGap = Duration(minutes: 30);
 
   final ConfigProvider _config;
   final Dio _dio;

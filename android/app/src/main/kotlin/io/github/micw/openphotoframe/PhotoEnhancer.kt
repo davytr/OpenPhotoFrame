@@ -1,0 +1,146 @@
+package io.github.micw.openphotoframe
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * Gentle, adaptive enhancement for photos sent to the frame by phone.
+ * Upright, sized for the panel (long edge 2560 max), levels stretched,
+ * dark photos lifted, mild color for the small LCD. The untouched
+ * original is kept in a hidden .originals folder next to the result.
+ * Any failure leaves the original as the slideshow photo.
+ */
+object PhotoEnhancer {
+    private const val TAG = "PhotoEnhancer"
+    private const val MAX_LONG = 2560
+    private const val MAX_SHORT = 1440
+
+    /** Returns the path of the photo the slideshow should show. */
+    fun process(rawPath: String, targetDir: String): String {
+        val raw = File(rawPath)
+        val stem = raw.nameWithoutExtension
+        val originals = File(targetDir, ".originals").apply { mkdirs() }
+        val kept = File(originals, raw.name)
+        return try {
+            val out = File(targetDir, "$stem.jpg")
+            val tmp = File(File(targetDir, ".incoming").apply { mkdirs() }, "$stem.enh.jpg")
+            enhance(raw, tmp)
+            raw.copyTo(kept, overwrite = true)
+            raw.delete()
+            if (!tmp.renameTo(out)) { tmp.copyTo(out, true); tmp.delete() }
+            out.path
+        } catch (e: Throwable) {
+            Log.w(TAG, "Enhance failed, keeping original: ${e.message}")
+            val fallback = File(targetDir, raw.name)
+            if (!raw.renameTo(fallback)) { raw.copyTo(fallback, true); raw.delete() }
+            fallback.path
+        }
+    }
+
+    private fun enhance(src: File, dst: File) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(src.path, bounds)
+        if (bounds.outWidth <= 0) throw IllegalStateException("not decodable")
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_LONG) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bmp = BitmapFactory.decodeFile(src.path, opts) ?: throw IllegalStateException("decode")
+
+        // Upright
+        val rot = try {
+            when (ExifInterface(src.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } catch (_: Exception) { 0f }
+
+        // Size for the panel
+        val w0 = bmp.width; val h0 = bmp.height
+        val rw = if (rot == 90f || rot == 270f) h0 else w0
+        val rh = if (rot == 90f || rot == 270f) w0 else h0
+        val s = if (rw >= rh) min(1f, min(MAX_LONG.toFloat() / rw, MAX_SHORT.toFloat() / rh))
+                else min(1f, min(MAX_SHORT.toFloat() / rw, MAX_LONG.toFloat() / rh))
+        if (rot != 0f || s < 1f) {
+            val m = Matrix().apply { postScale(s, s); postRotate(rot) }
+            val nb = Bitmap.createBitmap(bmp, 0, 0, w0, h0, m, true)
+            if (nb !== bmp) bmp.recycle()
+            bmp = nb
+        }
+
+        val w = bmp.width; val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+
+        // Luminance histogram and saturation sample
+        val hist = IntArray(256)
+        var satSum = 0L; var satN = 0
+        for (i in px.indices) {
+            val c = px[i]
+            val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+            hist[(r * 77 + g * 150 + b * 29) shr 8]++
+            if (i and 15 == 0) {
+                val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
+                satSum += if (mx == 0) 0 else (mx - mn) * 255 / mx
+                satN++
+            }
+        }
+        val total = px.size.toLong()
+        fun pct(p: Double): Int {
+            val t = total * p; var c = 0L
+            for (i in 0..255) { c += hist[i]; if (c >= t) return i }
+            return 255
+        }
+        var lo = min(pct(0.004), 28); var hi = max(pct(0.996), 225)
+        val lut = IntArray(256) { it }
+        if (lo > 3 || hi < 252) {
+            val sc = 255.0 / max(1, hi - lo)
+            for (i in 0..255) lut[i] = ((i - lo) * sc).roundToInt().coerceIn(0, 255)
+        }
+        var mean = 0.0
+        for (i in 0..255) mean += lut[i].toDouble() * hist[i]
+        mean /= total
+        val gamma = when {
+            mean < 105 -> (mean / 118.0).pow(0.6).coerceIn(0.72, 1.0)
+            mean > 175 -> (mean / 160.0).pow(0.5).coerceAtMost(1.15)
+            else -> 1.0
+        }
+        if (gamma != 1.0) for (i in 0..255) lut[i] = (255 * (lut[i] / 255.0).pow(gamma)).roundToInt().coerceIn(0, 255)
+        // mild contrast folded into the curve
+        for (i in 0..255) lut[i] = ((lut[i] - 128) * 1.04 + 128).roundToInt().coerceIn(0, 255)
+
+        val sat = if (satN > 0) satSum / satN else 255
+        val sf = if (sat < 70) 1.12f else if (sat < 110) 1.06f else 1.0f
+
+        for (i in px.indices) {
+            val c = px[i]
+            var r = lut[(c shr 16) and 255]; var g = lut[(c shr 8) and 255]; var b = lut[c and 255]
+            if (sf != 1.0f) {
+                val l = (r * 77 + g * 150 + b * 29) shr 8
+                r = (l + (r - l) * sf).roundToInt().coerceIn(0, 255)
+                g = (l + (g - l) * sf).roundToInt().coerceIn(0, 255)
+                b = (l + (b - l) * sf).roundToInt().coerceIn(0, 255)
+            }
+            px[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        FileOutputStream(dst).use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        out.recycle()
+        Log.i(TAG, "Enhanced ${src.name}: ${w}x$h lo=$lo hi=$hi gamma=${"%.2f".format(gamma)} sat=$sf")
+    }
+}
