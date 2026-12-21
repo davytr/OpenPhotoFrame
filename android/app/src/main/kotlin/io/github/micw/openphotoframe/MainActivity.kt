@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isCreated = true
+        WifiWatchdog.start(this)
         // Debug logging for screen size detection
         val display = windowManager.defaultDisplay
         val size = android.graphics.Point()

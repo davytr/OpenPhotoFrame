@@ -58,6 +58,7 @@ object PhotoEnhancer {
         }
     }
 
+    private const val CHECK_BUDGET_MS = 8_000L
     private val EXTS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
 
     /** 256-bit difference hash of a small, upright, grey copy of the photo. */
@@ -109,11 +110,19 @@ object PhotoEnhancer {
         val fresh = HashMap<String, Pair<Long, LongArray>>()
         var found: File? = null
         var best = 999; var scanned = 0
-        root.walkTopDown().onEnter { !it.name.startsWith(".") }.filter {
+        // Safety: never hold a photo back because the check is slow. After the time
+        // budget the photo is added anyway; fingerprints done so far are cached, so
+        // the next check gets further.
+        val t0 = System.currentTimeMillis()
+        var timedOut = false
+        val files = root.walkTopDown().onEnter { !it.name.startsWith(".") }.filter {
             it.isFile && it.extension.lowercase() in EXTS && it.path != raw.path
-        }.forEach { f ->
+        }
+        for (f in files) {
             val hit = cache[f.path]
-            val fp = if (hit != null && hit.first == f.lastModified()) hit.second else fingerprint(f)
+            val cached = if (hit != null && hit.first == f.lastModified()) hit.second else null
+            if (cached == null && System.currentTimeMillis() - t0 > CHECK_BUDGET_MS) { timedOut = true; continue }
+            val fp = cached ?: fingerprint(f)
             if (fp != null) {
                 fresh[f.path] = Pair(f.lastModified(), fp)
                 val d = distance(mine, fp); scanned++
@@ -121,6 +130,7 @@ object PhotoEnhancer {
                 if (found == null && d <= 36) found = f
             }
         }
+        if (timedOut) Log.i(TAG, "Duplicate check ran out of time after $scanned photos; photo added, cache warmed")
         try {
             cacheFile.writeText(fresh.entries.joinToString("\n") { (k, v) ->
                 "$k\t${v.first}\t${v.second.joinToString("\t")}"
