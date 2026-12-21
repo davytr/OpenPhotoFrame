@@ -34,6 +34,18 @@ object PhotoEnhancer {
             val out = File(targetDir, "$stem.jpg")
             val tmp = File(File(targetDir, ".incoming").apply { mkdirs() }, "$stem.enh.jpg")
             enhance(raw, tmp)
+            // Skip photos the frame already has: compare the enhanced copy with the
+            // slideshow photos, which were enhanced the same way
+            try {
+                val dup = findDuplicate(tmp, File(targetDir).parentFile ?: File(targetDir))
+                if (dup != null) {
+                    tmp.delete(); raw.delete()
+                    Log.i(TAG, "Duplicate of ${dup.name}, not added")
+                    return dup.path
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "Duplicate check skipped: ${e.message}")
+            }
             raw.copyTo(kept, overwrite = true)
             raw.delete()
             if (!tmp.renameTo(out)) { tmp.copyTo(out, true); tmp.delete() }
@@ -44,6 +56,78 @@ object PhotoEnhancer {
             if (!raw.renameTo(fallback)) { raw.copyTo(fallback, true); raw.delete() }
             fallback.path
         }
+    }
+
+    private val EXTS = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+
+    /** 256-bit difference hash of a small, upright, grey copy of the photo. */
+    private fun fingerprint(f: File): LongArray? {
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, b)
+        if (b.outWidth <= 0) return null
+        var s = 1
+        while (min(b.outWidth, b.outHeight) / (s * 2) >= 64) s *= 2
+        val small = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+        val rot = try {
+            when (ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } catch (_: Exception) { 0f }
+        val up = if (rot != 0f) Bitmap.createBitmap(small, 0, 0, small.width, small.height, Matrix().apply { postRotate(rot) }, true) else small
+        val mid = Bitmap.createScaledBitmap(up, 68, 64, true)
+        val g = Bitmap.createScaledBitmap(mid, 17, 16, true)
+        mid.recycle()
+        val out = LongArray(4)
+        var bit = 0
+        for (y in 0 until 16) for (x in 0 until 16) {
+            val a = g.getPixel(x, y); val c = g.getPixel(x + 1, y)
+            val la = ((a shr 16) and 255) * 77 + ((a shr 8) and 255) * 150 + (a and 255) * 29
+            val lc = ((c shr 16) and 255) * 77 + ((c shr 8) and 255) * 150 + (c and 255) * 29
+            if (la > lc) out[bit / 64] = out[bit / 64] or (1L shl (bit % 64))
+            bit++
+        }
+        if (up !== small) up.recycle()
+        small.recycle(); g.recycle()
+        return out
+    }
+
+    private fun distance(a: LongArray, b: LongArray): Int =
+        (0 until 4).sumOf { java.lang.Long.bitCount(a[it] xor b[it]) }
+
+    /** Compares the new photo with every slideshow photo, using a cached fingerprint list. */
+    private fun findDuplicate(raw: File, root: File): File? {
+        val mine = fingerprint(raw) ?: return null
+        val cacheFile = File("/data/user/0/io.github.micw.openphotoframe/cache/fingerprints.txt")
+        val cache = HashMap<String, Pair<Long, LongArray>>()
+        if (cacheFile.exists()) cacheFile.readLines().forEach { line ->
+            val p = line.split('\t')
+            if (p.size == 6) cache[p[0]] = Pair(p[1].toLong(), longArrayOf(p[2].toLong(), p[3].toLong(), p[4].toLong(), p[5].toLong()))
+        }
+        val fresh = HashMap<String, Pair<Long, LongArray>>()
+        var found: File? = null
+        var best = 999; var scanned = 0
+        root.walkTopDown().onEnter { !it.name.startsWith(".") }.filter {
+            it.isFile && it.extension.lowercase() in EXTS && it.path != raw.path
+        }.forEach { f ->
+            val hit = cache[f.path]
+            val fp = if (hit != null && hit.first == f.lastModified()) hit.second else fingerprint(f)
+            if (fp != null) {
+                fresh[f.path] = Pair(f.lastModified(), fp)
+                val d = distance(mine, fp); scanned++
+                if (d < best) best = d
+                if (found == null && d <= 36) found = f
+            }
+        }
+        try {
+            cacheFile.writeText(fresh.entries.joinToString("\n") { (k, v) ->
+                "$k\t${v.first}\t${v.second.joinToString("\t")}"
+            })
+        } catch (_: Exception) {}
+        Log.i(TAG, "Duplicate check: $scanned photos in ${root.path}, closest $best")
+        return found
     }
 
     private fun enhance(src: File, dst: File) {

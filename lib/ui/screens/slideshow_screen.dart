@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -587,12 +588,26 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
           child: Padding(
             padding: const EdgeInsets.all(36),
-            child: Row(
+            child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                btn('Add photos', Icons.add_photo_alternate_outlined, 'add', const Color(0xFF3B82F6)),
-                btn('Wi-Fi', Icons.wifi, 'wifi', const Color(0xFF263042)),
-                btn('Settings', Icons.settings_outlined, 'settings', const Color(0xFF263042)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    btn('Add photos', Icons.add_photo_alternate_outlined, 'add', const Color(0xFF3B82F6)),
+                    btn('Wi-Fi', Icons.wifi, 'wifi', const Color(0xFF263042)),
+                    btn('Settings', Icons.settings_outlined, 'settings', const Color(0xFF263042)),
+                  ],
+                ),
+                if (_currentPhoto != null) ...[
+                  const SizedBox(height: 22),
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('remove'),
+                    icon: const Icon(Icons.delete_outline, size: 30, color: Color(0xFF8896B5)),
+                    label: const Text('Remove this photo',
+                        style: TextStyle(fontSize: 26, color: Color(0xFF8896B5))),
+                  ),
+                ],
               ],
             ),
           ),
@@ -603,7 +618,58 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       if (v == 'add') _openAddPhotos();
       if (v == 'settings') _openSettings();
       if (v == 'wifi') const MethodChannel('frame/system').invokeMethod('openWifi').catchError((_) => null);
+      if (v == 'remove') _removeCurrentPhoto();
     });
+  }
+
+  /// Takes the photo on screen out of the slideshow after a yes. The file is
+  /// moved to a hidden .removed folder beside it, so it can be brought back.
+  Future<void> _removeCurrentPhoto() async {
+    final photo = _currentPhoto;
+    if (photo == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (ctx) {
+        Future.delayed(const Duration(seconds: 20), () {
+          if (ctx.mounted && Navigator.of(ctx).canPop()) Navigator.of(ctx).maybePop(false);
+        });
+        return AlertDialog(
+          backgroundColor: const Color(0xFF10141B),
+          title: const Text('Remove this photo from the frame?',
+              style: TextStyle(fontSize: 32, color: Color(0xFFF2F5FA))),
+          content: const Text('It will stop showing in the slideshow.',
+              style: TextStyle(fontSize: 24, color: Color(0xFFC3CBDB))),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Remove', style: TextStyle(fontSize: 26, color: Color(0xFFFFB4A8))),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF3B82F6),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+              ),
+              child: const Text('Keep it', style: TextStyle(fontSize: 26)),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final f = photo.file;
+      final bin = Directory('${f.parent.path}/.removed');
+      if (!await bin.exists()) await bin.create(recursive: true);
+      await f.rename('${bin.path}/${f.uri.pathSegments.last}');
+      print('Removed photo ${f.path}');
+    } catch (e) {
+      print('Remove failed: $e');
+    }
+    if (mounted) _nextSlide();
   }
 
   void _openSettings() {

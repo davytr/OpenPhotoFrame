@@ -69,8 +69,20 @@ class MainActivity : FlutterActivity() {
                     if (raw == null || dir == null) { result.error("ARGS", "path and dir needed", null) }
                     else Thread {
                         val shown = PhotoEnhancer.process(raw, dir)
+                        // Make sure Android's photo index lists it straight away
+                        android.media.MediaScannerConnection.scanFile(this, arrayOf(shown), null, null)
                         runOnUiThread { result.success(shown) }
                     }.start()
+                } else if (call.method == "rescanMedia") {
+                    Thread {
+                        val root = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
+                        val exts = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif")
+                        val paths = root.walkTopDown().onEnter { !it.name.startsWith(".") }
+                            .filter { it.isFile && it.extension.lowercase() in exts }.map { it.path }.toList()
+                        Log.i("MainActivity", "Re-indexing ${paths.size} photos")
+                        if (paths.isNotEmpty()) android.media.MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
+                    }.start()
+                    result.success(true)
                 } else {
                     result.notImplemented()
                 }

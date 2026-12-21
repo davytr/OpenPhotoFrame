@@ -191,10 +191,15 @@ class PhotoUploadServer {
       return;
     }
     _set('receiving', fraction: 1);
-    lastSavedPath = await _finish(file, ext);
-    _batchDone++;
+    final shown = await _finish(file, ext);
+    lastSavedPath = shown;
+    // A photo the frame already had comes back as the existing file: not counted as new
+    final isNew = shown.contains('_$stamp');
     _set('receiving', fraction: 1);
-    received.value = received.value + 1;
+    if (isNew) {
+      _batchDone++;
+      received.value = received.value + 1;
+    }
     _log.info('Saved ${file.path} ($total bytes)');
     onPhotoSaved?.call();
     req.response.statusCode = HttpStatus.ok;
