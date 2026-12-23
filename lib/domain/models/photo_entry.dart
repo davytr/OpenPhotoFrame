@@ -41,12 +41,15 @@ class PhotoEntry {
   /// Returns true if EXIF capture date is available
   bool get hasCaptureDate => _captureDate != null;
   
+  /// GPS from MediaStore, kept until EXIF is read (EXIF wins if it has one)
+  void setLocationHint(double lat, double lng) { _latitude = lat; _longitude = lng; }
+
   /// Set EXIF metadata after lazy loading
   void setExifMetadata({DateTime? captureDate, double? latitude, double? longitude}) {
     _exifLoaded = true;
     _captureDate = captureDate;
-    _latitude = latitude;
-    _longitude = longitude;
+    _latitude = latitude ?? _latitude;
+    _longitude = longitude ?? _longitude;
   }
 
   @override

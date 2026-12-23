@@ -314,11 +314,10 @@ class HybridPhotoRepository implements PhotoRepository {
             sizeBytes: asset.width * asset.height,  // Approximate size from dimensions
           );
           // Set EXIF data from MediaStore (already available, no need for lazy loading)
-          entry.setExifMetadata(
-            captureDate: asset.createDateTime,
-            latitude: hasLocation ? latLng.latitude : null,
-            longitude: hasLocation ? latLng.longitude : null,
-          );
+          // The MediaStore date is when the file arrived on the frame, not when
+          // the photo was taken. Only the photo's own EXIF date is shown (read
+          // lazily); without one, no date is shown (22 Dec 2026).
+          if (hasLocation) entry.setLocationHint(latLng.latitude, latLng.longitude);
           newPhotos.add(entry);
         }
       }

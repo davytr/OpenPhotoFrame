@@ -24,6 +24,13 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         isCreated = true
         WifiWatchdog.start(this)
+        Thread {
+            try {
+                val pics = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
+                val fixed = PhotoEnhancer.repairDates(pics)
+                if (fixed.isNotEmpty()) android.media.MediaScannerConnection.scanFile(this, fixed.toTypedArray(), null, null)
+            } catch (e: Exception) { android.util.Log.w("PhotoEnhancer", "Date repair failed: ${e.message}") }
+        }.start()
         // Debug logging for screen size detection
         val display = windowManager.defaultDisplay
         val size = android.graphics.Point()

@@ -235,6 +235,61 @@ object PhotoEnhancer {
         bmp.recycle()
         FileOutputStream(dst).use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         out.recycle()
+        copyExif(src, dst)
         Log.i(TAG, "Enhanced ${src.name}: ${w}x$h lo=$lo hi=$hi gamma=${"%.2f".format(gamma)} sat=$sf")
+    }
+
+    // Keep when and where the photo was taken (22 Dec 2026). Pixels are already upright.
+    private fun copyExif(src: File, dst: File) {
+        try {
+            val a = ExifInterface(src.path)
+            val b = ExifInterface(dst.path)
+            val tags = arrayOf(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+                ExifInterface.TAG_DATETIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+                ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+                ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL)
+            var n = 0
+            for (t in tags) { a.getAttribute(t)?.let { b.setAttribute(t, it); n++ } }
+            b.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            b.saveAttributes()
+            Log.i(TAG, "Kept $n photo details from ${src.name}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Photo details not kept: ${e.message}")
+        }
+    }
+
+    /**
+     * One pass at start-up: photos enhanced before 1.12.20 lost their date.
+     * Where the untouched original is still in .originals, copy its date and
+     * place back. Returns the paths it changed, for the photo index.
+     */
+    fun repairDates(root: File): List<String> {
+        val fixed = mutableListOf<String>()
+        val dirs = ArrayDeque<File>(); dirs.add(root)
+        while (dirs.isNotEmpty()) {
+            val d = dirs.removeFirst()
+            val kids = d.listFiles() ?: continue
+            val origs = File(d, ".originals").listFiles()?.associateBy { it.nameWithoutExtension } ?: emptyMap()
+            for (f in kids) {
+                if (f.name.startsWith(".")) continue
+                if (f.isDirectory) { dirs.add(f); continue }
+                val ext = f.extension.lowercase()
+                if (ext != "jpg" && ext != "jpeg") continue
+                try {
+                    if (ExifInterface(f.path).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) != null) continue
+                    val o = origs[f.nameWithoutExtension] ?: continue
+                    if (ExifInterface(o.path).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) continue
+                    val t = f.lastModified()
+                    copyExif(o, f)
+                    f.setLastModified(t)
+                    fixed.add(f.path)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Date repair skipped ${f.name}: ${e.message}")
+                }
+            }
+        }
+        Log.i(TAG, "Date repair: ${fixed.size} photos got their date back")
+        return fixed
     }
 }
