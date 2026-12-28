@@ -20,6 +20,7 @@ import '../widgets/photo_slide.dart';
 import '../widgets/clock_overlay.dart';
 import '../widgets/photo_info_overlay.dart';
 import '../../infrastructure/services/json_config_service.dart';
+import '../../infrastructure/services/hidden_photos.dart';
 import 'settings_screen.dart';
 import 'add_photos_screen.dart';
 import '../widgets/upload_status_pill.dart';
@@ -667,7 +668,10 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
       await f.rename('${bin.path}/${f.uri.pathSegments.last}');
       print('Removed photo ${f.path}');
     } catch (e) {
-      print('Remove failed: $e');
+      // Not ours to move (copied on from a computer): hide it for good instead.
+      print('Move refused, hiding instead: $e');
+      await HiddenPhotos.add(photo.file);
+      print('Removed photo ${photo.file.path} (hidden)');
     }
     if (mounted) _nextSlide();
   }

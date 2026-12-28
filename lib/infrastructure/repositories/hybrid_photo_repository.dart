@@ -9,6 +9,7 @@ import '../../domain/interfaces/metadata_provider.dart';
 import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/config_provider.dart';
 import '../../domain/models/photo_entry.dart';
+import '../services/hidden_photos.dart';
 
 const PermissionRequestOption _devicePhotoPermissionRequest =
     PermissionRequestOption(
@@ -49,7 +50,8 @@ class HybridPhotoRepository implements PhotoRepository {
         _config = configProvider;
 
   @override
-  List<PhotoEntry> get photos => List.unmodifiable(_photos);
+  List<PhotoEntry> get photos =>
+      List.unmodifiable(_photos.where((p) => !HiddenPhotos.contains(p.file)));
 
   @override
   Stream<void> get onPhotosChanged => _photosController.stream;

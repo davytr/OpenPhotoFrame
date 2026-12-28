@@ -472,7 +472,7 @@ class JsonConfigService extends ConfigProvider {
   
   // Photo info overlay settings
   @override
-  bool get showPhotoInfo => _config['show_photo_info'] ?? false;
+  bool get showPhotoInfo => _config['show_photo_info'] ?? true;
   
   @override
   set showPhotoInfo(bool value) {
