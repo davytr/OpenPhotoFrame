@@ -168,7 +168,8 @@ class WeekCard extends StatefulWidget {
 
 class _WeekCardState extends State<WeekCard> {
   final Map<int, int> _page = {}; // day index -> page shown
-  final Set<String> _counting = {}; // today's events showing a countdown
+  CalEvent? _detail; // view C: one event in full
+  DateTime? _detailDay;
   Timer? _timer;
 
   @override
@@ -185,7 +186,103 @@ class _WeekCardState extends State<WeekCard> {
     super.dispose();
   }
 
-  String _key(CalEvent e) => '${e.title}|${e.start.millisecondsSinceEpoch}';
+  void _open(CalEvent e, DateTime day) {
+    widget.onTouch();
+    setState(() {
+      _detail = e;
+      _detailDay = day;
+    });
+  }
+
+  void _backToWeek() {
+    widget.onTouch();
+    setState(() => _detail = null);
+  }
+
+  Widget _backButton(VoidCallback onTap) => Positioned(
+        left: 4,
+        top: 4,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: const BoxDecoration(color: Color(0xFF1C1C1E), shape: BoxShape.circle),
+              child: const Icon(Icons.chevron_left, color: _dim, size: 34),
+            ),
+          ),
+        ),
+      );
+
+  /// View C: one event with its whole name, for names too long for the week.
+  Widget _detailView(CalEvent e, DateTime day) {
+    final now = DateTime.now();
+    final today = _today();
+    final isToday = day.year == today.year && day.month == today.month && day.day == today.day;
+    String when;
+    if (e.allDay) {
+      when = 'All day';
+    } else if (e.end.isAfter(e.start)) {
+      when = '${_time(e.start)} to ${_time(e.end)}';
+    } else {
+      when = _time(e.start);
+    }
+    final soon = !e.allDay && e.end.isAfter(now) && e.start.difference(now).inHours < 24;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _backToWeek,
+      onHorizontalDragEnd: (_) => _backToWeek(),
+      child: Container(
+        color: Colors.black,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(120, 90, 120, 90),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(width: 14, decoration: BoxDecoration(color: _colorOf(e), borderRadius: BorderRadius.circular(7))),
+                    const SizedBox(width: 44),
+                    Expanded(
+                      child: DefaultTextStyle(
+                        style: const TextStyle(color: Colors.white),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${_days[day.weekday - 1]} ${day.day} ${_months[day.month - 1].toUpperCase()}',
+                                style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700, letterSpacing: 3, color: isToday ? _red : _grey)),
+                            const SizedBox(height: 28),
+                            Flexible(
+                              child: Text(e.title,
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: e.title.length > 70 ? 76 : 104, height: 1.1, fontWeight: FontWeight.w700, letterSpacing: -1)),
+                            ),
+                            const SizedBox(height: 32),
+                            Text(when, style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w500, color: _grey)),
+                            if (soon) ...[
+                              const SizedBox(height: 12),
+                              Text(_countdown(e, now), style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w600)),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            _backButton(_backToWeek),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -193,11 +290,14 @@ class _WeekCardState extends State<WeekCard> {
       valueListenable: CalendarService.instance.revision,
       builder: (context, _, __) {
         final today = _today();
+        if (_detail != null && _detailDay != null) return _detailView(_detail!, _detailDay!);
         Widget day(int i) => _dayCard(i, DateTime(today.year, today.month, today.day + i));
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onClose,
-          child: Container(
+          onHorizontalDragEnd: (_) => widget.onClose(),
+          child: Stack(children: [
+           Positioned.fill(child: Container(
             color: Colors.black,
             padding: const EdgeInsets.all(56),
             child: DefaultTextStyle(
@@ -230,7 +330,9 @@ class _WeekCardState extends State<WeekCard> {
                 ],
               ),
             ),
-          ),
+          )),
+          _backButton(widget.onClose),
+          ]),
         );
       },
     );
@@ -307,7 +409,11 @@ class _WeekCardState extends State<WeekCard> {
             if (events.isEmpty) const Text('Nothing planned', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w500, color: _dim)),
             for (var i = 0; i < shown.length; i++) ...[
               if (i > 0) SizedBox(height: gap),
-              compact ? _compactRow(shown[i], date) : _eventRow(shown[i], date, isToday, now, rowH, timeSize, titleSize),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _open(shown[i], date),
+                child: compact ? _compactRow(shown[i], date) : _eventRow(shown[i], date, isToday, now, rowH, timeSize, titleSize),
+              ),
             ],
             if (pages > 1) ...[
               const Spacer(),
@@ -359,7 +465,7 @@ class _WeekCardState extends State<WeekCard> {
   }
 
   Widget _eventRow(CalEvent e, DateTime day, bool isToday, DateTime now, double rowH, double timeSize, double titleSize) {
-    final counting = isToday && _counting.contains(_key(e));
+    const counting = false; // the countdown lives in the event's own view
     final over = isToday && !e.allDay && !e.end.isAfter(now) && e.end.isAfter(e.start);
     final row = SizedBox(
       height: rowH,
@@ -387,17 +493,6 @@ class _WeekCardState extends State<WeekCard> {
         ],
       ),
     );
-    if (!isToday || e.allDay) return row;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        widget.onTouch();
-        setState(() {
-          final k = _key(e);
-          if (!_counting.remove(k)) _counting.add(k);
-        });
-      },
-      child: row,
-    );
+    return row;
   }
 }

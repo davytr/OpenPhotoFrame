@@ -15,6 +15,7 @@ import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
 import '../../infrastructure/services/calendar_service.dart';
 import '../../infrastructure/services/photo_upload_server.dart' show PhotoUploadServer;
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../infrastructure/services/native_updater_service.dart';
 import '../../infrastructure/services/update_service.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
@@ -816,8 +817,20 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ),
                 if (address != null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Text('From a phone on the same Wi-Fi: $address/calendar'),
+                    padding: const EdgeInsets.only(top: 18),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                          child: QrImageView(data: '$address/calendar', size: 220, backgroundColor: Colors.white),
+                        ),
+                        const SizedBox(width: 24),
+                        const Expanded(
+                          child: Text('Scan with a phone on the same Wi-Fi to paste the link there.', style: TextStyle(fontSize: 20)),
+                        ),
+                      ],
+                    ),
                   ),
                 if (message != null)
                   Padding(

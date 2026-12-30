@@ -44,7 +44,7 @@ class CalendarService {
   bool get hasCalendar => !_hidden && (_urls.isNotEmpty || demo);
 
   /// The switch in the frame's Settings: off hides every calendar view.
-  bool _hidden = false;
+  bool _hidden = true; // off unless a family turns it on or adds a link
   bool get shown => !_hidden;
   Future<void> setShown(bool value) async {
     _hidden = !value;
@@ -61,7 +61,7 @@ class CalendarService {
       final p = await SharedPreferences.getInstance();
       _urls = p.getStringList(_kUrls) ?? [];
       _off = p.getBool('calendar_off') ?? false;
-      _hidden = p.getBool('calendar_hidden') ?? false;
+      _hidden = p.getBool('calendar_hidden') ?? true;
       for (var i = 0; i < _urls.length; i++) {
         final f = await _file(i);
         if (await f.exists()) _texts[i] = await f.readAsString();
@@ -131,6 +131,11 @@ class CalendarService {
     // Removing with nothing connected turns the sample calendar off too.
     _off = list.isEmpty && !sample;
     await p.setBool('calendar_off', _off);
+    if (list.isNotEmpty || sample) {
+      // Adding a calendar turns the calendar views on.
+      _hidden = false;
+      await p.setBool('calendar_hidden', false);
+    }
     for (var i = 0; i < maxLinks; i++) {
       final f = await _file(i);
       if (await f.exists()) await f.delete();
