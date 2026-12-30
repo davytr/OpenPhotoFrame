@@ -39,6 +39,7 @@ class HybridPhotoRepository implements PhotoRepository {
   String? _selectedAlbumId;
   bool _mediaStoreListenerRegistered = false;
   Timer? _rescanTimer;
+  Timer? _emptyRetryTimer;
   bool _scanRunning = false;
 
   HybridPhotoRepository({
@@ -61,6 +62,20 @@ class HybridPhotoRepository implements PhotoRepository {
   @override
   Future<void> initialize() async {
     _log.info("Initializing HybridPhotoRepository...");
+    // Quick start: show photos from the folder straight away, then let the
+    // full index scan take over (30 Dec 2026).
+    try {
+      if (_useMediaStore && _photos.isEmpty &&
+          _config.getSourceConfig('device_photos')['albumId'] == null) {
+        _photos = await _folderPhotos();
+        if (_photos.isNotEmpty) {
+          _log.info("Quick start with ${_photos.length} photos from the folder.");
+          _photosController.add(null);
+        }
+      }
+    } catch (e) {
+      _log.warning("Quick start skipped", e);
+    }
     await _scan();
   }
   
@@ -92,6 +107,8 @@ class HybridPhotoRepository implements PhotoRepository {
     }
     _rescanTimer?.cancel();
     _rescanTimer = null;
+    _emptyRetryTimer?.cancel();
+    _emptyRetryTimer = null;
   }
   
   /// Scan photos based on current configuration
@@ -204,6 +221,10 @@ class HybridPhotoRepository implements PhotoRepository {
     }
     // Safety net: rescan every 2 minutes in case a change event is missed.
     _rescanTimer ??= Timer.periodic(const Duration(minutes: 2), (_) => _rescanMediaStore());
+    // An empty frame looks broken: while there is nothing to show, look again every 15 seconds.
+    _emptyRetryTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_photos.isEmpty) _rescanMediaStore();
+    });
   }
   
   void _onMediaStoreChanged(dynamic call) {
@@ -228,8 +249,9 @@ class HybridPhotoRepository implements PhotoRepository {
         requestOption: _devicePhotoPermissionRequest,
       );
       if (!permission.hasAccess) {
-        _log.warning("Photo permission not granted");
-        _photos = [];
+        _log.warning("Photo permission not granted, reading the photo folder directly");
+        _photos = await _folderPhotos();
+        _log.info("Folder read found ${_photos.length} photos.");
         _photosController.add(null);
         return;
       }
@@ -247,6 +269,7 @@ class HybridPhotoRepository implements PhotoRepository {
         imageOption: const FilterOption(
           sizeConstraint: SizeConstraint(ignoreSize: true),
         ),
+        createTimeCond: DateTimeCond.def().copyWith(ignore: true),
         orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
       );
       
@@ -305,10 +328,9 @@ class HybridPhotoRepository implements PhotoRepository {
         if (existingIndex != -1) {
           newPhotos.add(_photos[existingIndex]);
         } else {
-          // Get GPS coordinates from AssetEntity if available (fast - no file I/O)
-          final latLng = await asset.latlngAsync();
-          final hasLocation = latLng != null && (latLng.latitude != 0 || latLng.longitude != 0);
-          
+          // The photo's place is read from the photo itself when it is shown.
+          // Asking the index for it here cost a refused request per photo and
+          // made every start take about 20 seconds (30 Dec 2026).
           // For MediaStore: modifiedDateTime for shuffle, createDateTime as captureDate
           final entry = PhotoEntry(
             file: file,
@@ -319,19 +341,57 @@ class HybridPhotoRepository implements PhotoRepository {
           // The MediaStore date is when the file arrived on the frame, not when
           // the photo was taken. Only the photo's own EXIF date is shown (read
           // lazily); without one, no date is shown (22 Dec 2026).
-          if (hasLocation) entry.setLocationHint(latLng.latitude, latLng.longitude);
           newPhotos.add(entry);
         }
       }
       
       _photos = newPhotos;
       _log.info("Scanned ${_photos.length} photos from MediaStore.");
-      _healIndexIfShort(_photos.length);
+      if (_photos.isEmpty) {
+        // The index gave nothing. Never show an empty frame while photos
+        // are in the folder: read the folder itself (30 Dec 2026).
+        _photos = await _folderPhotos();
+        _log.info("Index empty, folder read found ${_photos.length} photos.");
+      }
+      _healIndexIfShort(newPhotos.length);
       _photosController.add(null);
       
     } catch (e) {
       _log.severe("Error scanning photos from MediaStore", e);
+      if (_photos.isEmpty) {
+        _photos = await _folderPhotos();
+        _log.info("Index failed, folder read found ${_photos.length} photos.");
+        _photosController.add(null);
+      }
     }
+  }
+
+  /// Last line of defence: the photos in the frame's Pictures folder, read
+  /// straight from storage without Android's photo index.
+  Future<List<PhotoEntry>> _folderPhotos() async {
+    final out = <PhotoEntry>[];
+    try {
+      final root = Directory('/storage/emulated/0/Pictures');
+      if (!await root.exists()) return out;
+      final files = <File>[];
+      await for (final e in root.list(recursive: true, followLinks: false)) {
+        if (e is File && !e.path.contains('/.') && _isImage(e.path)) files.add(e);
+      }
+      files.sort((a, b) => a.path.compareTo(b.path));
+      for (final f in files) {
+        final i = _photos.indexWhere((p) => p.file.path == f.path);
+        if (i != -1) {
+          out.add(_photos[i]);
+          continue;
+        }
+        final st = await f.stat();
+        if (st.size < 1024) continue;
+        out.add(PhotoEntry(file: f, date: st.modified, sizeBytes: st.size));
+      }
+    } catch (e) {
+      _log.warning("Folder read failed", e);
+    }
+    return out;
   }
   
   static DateTime? _lastIndexHeal;
@@ -372,6 +432,7 @@ class HybridPhotoRepository implements PhotoRepository {
         imageOption: const FilterOption(
           sizeConstraint: SizeConstraint(ignoreSize: true),
         ),
+        createTimeCond: DateTimeCond.def().copyWith(ignore: true),
         orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
       ),
     );
@@ -404,7 +465,12 @@ class HybridPhotoRepository implements PhotoRepository {
     );
     if (!permission.hasAccess) return [];
     
-    return PhotoManager.getAssetPathList(type: RequestType.image);
+    return PhotoManager.getAssetPathList(
+      type: RequestType.image,
+      filterOption: FilterOptionGroup(
+        createTimeCond: DateTimeCond.def().copyWith(ignore: true),
+      ),
+    );
   }
 
   // ============================================================

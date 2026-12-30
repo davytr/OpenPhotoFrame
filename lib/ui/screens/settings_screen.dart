@@ -991,7 +991,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         return;
       }
       
-      final albums = await PhotoManager.getAssetPathList(type: RequestType.image);
+      final albums = await PhotoManager.getAssetPathList(
+        type: RequestType.image,
+        filterOption: FilterOptionGroup(
+          createTimeCond: DateTimeCond.def().copyWith(ignore: true),
+        ),
+      );
       
       // Load current selection from config
       final photoRepo = context.read<PhotoRepository>();

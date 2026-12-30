@@ -85,10 +85,11 @@ class NativeDisplayController implements DisplayController {
       await NativeScreenControlService.wakeScreenNow();
     }
     
-    // Reset brightness to system
+    // Photos always show at full brightness, whatever the frame's own
+    // brightness setting is (30 Dec 2026).
     try {
       if (_isPlatformSupported) {
-        await _screenBrightness.resetApplicationScreenBrightness();
+        await _screenBrightness.setApplicationScreenBrightness(1.0);
       }
       _currentMode = DisplayMode.normal;
       return const DisplayControlResult.success(actualBrightness: null);

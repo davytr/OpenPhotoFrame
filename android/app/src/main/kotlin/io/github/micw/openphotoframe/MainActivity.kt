@@ -8,6 +8,7 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     companion object {
+        private var startedCount = 0
         @Volatile
         var isRunning = false
             private set
@@ -24,6 +25,22 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         isCreated = true
         WifiWatchdog.start(this)
+        // Full brightness from the first frame, whatever the system setting is
+        try {
+            val lp = window.attributes
+            lp.screenBrightness = 1f
+            window.attributes = lp
+        } catch (e: Exception) { Log.w("MainActivity", "Brightness not set: ${e.message}") }
+        try {
+            val dpm = getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+            if (dpm.isDeviceOwnerApp(packageName)) {
+                val admin = android.content.ComponentName(this, ScreenAdminReceiver::class.java)
+                val ok = dpm.setPermissionGrantState(admin, packageName,
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+                Log.i("MainActivity", "Photo access self-grant: $ok")
+            }
+        } catch (e: Exception) { Log.w("MainActivity", "Photo access self-grant failed: ${e.message}") }
         Thread {
             try {
                 val pics = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
@@ -99,6 +116,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        startedCount++
         isRunning = true
     }
 
@@ -196,6 +214,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         super.onStop()
-        isRunning = false
+        // A second copy of the screen may already be showing (Home button):
+        // only report "not running" when no copy is left.
+        startedCount = maxOf(0, startedCount - 1)
+        isRunning = startedCount > 0
     }
 }

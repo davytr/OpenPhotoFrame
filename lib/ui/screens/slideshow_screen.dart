@@ -445,6 +445,11 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
 
     await service.initialize();
     
+    // The quick start may already have put a photo on screen: keep it.
+    if (_currentPhoto != null) {
+      _startTimer();
+      return;
+    }
     // Initial check
     final firstPhoto = service.nextPhoto();
     if (mounted) {
