@@ -50,6 +50,16 @@ String _countdown(CalEvent e, DateTime now) {
   return 'Finished';
 }
 
+/// Today's next event: the first timed one that has not finished.
+CalEvent? _nextToday(DateTime now) {
+  for (final e in CalendarService.instance.on(_today())) {
+    if (!e.allDay && e.end.isAfter(now)) return e;
+  }
+  return null;
+}
+
+bool _same(CalEvent? a, CalEvent b) => a != null && a.title == b.title && a.start == b.start;
+
 DateTime _today() {
   final n = DateTime.now();
   return DateTime(n.year, n.month, n.day);
@@ -74,6 +84,7 @@ class CalendarPanel extends StatelessWidget {
         ];
         final next = cal.on(tomorrow);
         final rows = <Widget>[];
+        final upNext = _nextToday(now);
         void section(String label, List<CalEvent> list, DateTime day, int max, {bool red = false}) {
           if (rows.isNotEmpty) {
             rows.add(Container(height: 1, color: Colors.white24, margin: const EdgeInsets.symmetric(vertical: 4)));
@@ -84,7 +95,7 @@ class CalendarPanel extends StatelessWidget {
             rows.add(const Text('Nothing planned', style: TextStyle(fontSize: 30, color: _grey)));
           }
           for (final e in list.take(max)) {
-            rows.add(_PanelRow(e, day));
+            rows.add(_PanelRow(e, day, countdown: red && _same(upNext, e) ? _countdown(e, now) : null));
           }
           if (list.length > max) {
             rows.add(Text('+${list.length - max}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600, color: _grey)));
@@ -134,20 +145,29 @@ class CalendarPanel extends StatelessWidget {
 class _PanelRow extends StatelessWidget {
   final CalEvent e;
   final DateTime day;
-  const _PanelRow(this.e, this.day);
+  final String? countdown;
+  const _PanelRow(this.e, this.day, {this.countdown});
 
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(width: 6, height: 44, decoration: BoxDecoration(color: _colorOf(e), borderRadius: BorderRadius.circular(3))),
+        Container(width: 6, height: countdown == null ? 44 : 80, decoration: BoxDecoration(color: _colorOf(e), borderRadius: BorderRadius.circular(3))),
         const SizedBox(width: 18),
         SizedBox(
           width: 150,
           child: Text(_when(e, day), maxLines: 1, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w600)),
         ),
         Expanded(
-          child: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w500)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w500)),
+              if (countdown != null)
+                Text(countdown!, maxLines: 1, style: const TextStyle(fontSize: 28, height: 1.3, fontWeight: FontWeight.w600, color: _red)),
+            ],
+          ),
         ),
       ],
     );
@@ -465,7 +485,7 @@ class _WeekCardState extends State<WeekCard> {
   }
 
   Widget _eventRow(CalEvent e, DateTime day, bool isToday, DateTime now, double rowH, double timeSize, double titleSize) {
-    const counting = false; // the countdown lives in the event's own view
+    final counting = isToday && _same(_nextToday(now), e); // today's next event shows how long is left
     final over = isToday && !e.allDay && !e.end.isAfter(now) && e.end.isAfter(e.start);
     final row = SizedBox(
       height: rowH,
@@ -479,7 +499,7 @@ class _WeekCardState extends State<WeekCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(counting ? _countdown(e, now) : _when(e, day),
+                Text(counting ? '${_when(e, day)}  ·  ${_countdown(e, now)}' : _when(e, day),
                     maxLines: 1,
                     style: TextStyle(fontSize: timeSize, height: 1.2, fontWeight: FontWeight.w600, color: counting ? Colors.white : _grey)),
                 const SizedBox(height: 2),
