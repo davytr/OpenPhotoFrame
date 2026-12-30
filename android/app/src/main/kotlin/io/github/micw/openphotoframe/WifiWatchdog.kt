@@ -45,7 +45,7 @@ object WifiWatchdog {
         Settings.Global.getString(ctx.contentResolver, "frame_wifi_watch_minutes")?.toIntOrNull()
             ?.coerceIn(1, 240) ?: DEFAULT_MINUTES
 
-    private fun onWifi(ctx: Context): Boolean {
+    fun onWifi(ctx: Context): Boolean {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         for (n in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(n) ?: continue

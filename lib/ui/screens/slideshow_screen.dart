@@ -409,6 +409,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     final service = context.read<PhotoService>();
     // Built-in "add photos" page for phones on the same Wi-Fi
     PhotoUploadServer.instance.start();
+    _wifiTimer?.cancel();
+    _wifiTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkWifi());
+    _checkWifi();
     PhotoUploadServer.instance.received.addListener(_onPhotoReceived);
     PhotoUploadServer.instance.onBatchEnd = () {
       _receivedTimer?.cancel();
@@ -508,6 +511,21 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   int _receivedBatch = 0;
   String? _banner;
   bool _addPhotosOpen = false;
+
+  // "No Wi-Fi" hint: shown on the slideshow while the frame is not on Wi-Fi,
+  // so a family member at a new home knows what to do (30 Dec 2026).
+  bool _wifiOff = false;
+  Timer? _wifiTimer;
+
+  Future<void> _checkWifi() async {
+    bool on = true;
+    try {
+      on = (await const MethodChannel('frame/system').invokeMethod('wifiConnected')) == true;
+    } catch (_) {
+      on = true;
+    }
+    if (mounted && _wifiOff == on) setState(() => _wifiOff = !on);
+  }
 
   void _onPhotoReceived() {
     _receivedBatch++;
@@ -857,6 +875,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   void dispose() {
     // Remove lifecycle observer
     WidgetsBinding.instance.removeObserver(this);
+    _wifiTimer?.cancel();
     
     // Remove config listener
     try {
@@ -993,6 +1012,32 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
               ),
             ),
 
+          // 2c. No Wi-Fi: say so, and take a tap to the Wi-Fi list
+          if (_wifiOff)
+            Align(
+              alignment: Alignment.bottomLeft,
+              child: Container(
+                margin: const EdgeInsets.only(left: 28, bottom: 28),
+                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.75),
+                  borderRadius: BorderRadius.circular(48),
+                  border: Border.all(color: Colors.white30),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: const [
+                    Icon(Icons.wifi_off, color: Colors.white, size: 46),
+                    SizedBox(width: 14),
+                    Text(
+                      'No Wi-Fi. Tap here to connect',
+                      style: TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
           // 2b. "New photos added" confirmation
           if (_banner != null)
             Align(
@@ -1040,7 +1085,11 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
                   _nightTouched = true;
                 }
                 
-                if (_tapIsOnClock(details.globalPosition, MediaQuery.of(context).size, config)) {
+                final sz = MediaQuery.of(context).size;
+                if (_wifiOff && details.globalPosition.dx < sz.width * 0.45 && details.globalPosition.dy > sz.height * 0.82) {
+                  print("Action: Tap Wi-Fi hint -> Wi-Fi list");
+                  const MethodChannel('frame/system').invokeMethod('openWifi').catchError((_) => null);
+                } else if (_tapIsOnClock(details.globalPosition, MediaQuery.of(context).size, config)) {
                   print("Action: Tap Clock -> Add photos");
                   _openAddPhotos();
                 } else if (dx > width * 0.75) {

@@ -88,6 +88,9 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("WIFI", e.message, null)
                     }
+                } else if (call.method == "wifiConnected") {
+                    try { result.success(WifiWatchdog.onWifi(applicationContext)) }
+                    catch (e: Exception) { result.success(true) }
                 } else if (call.method == "enhance") {
                     val raw = call.argument<String>("path")
                     val dir = call.argument<String>("dir")
