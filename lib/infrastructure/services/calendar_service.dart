@@ -90,7 +90,7 @@ class CalendarService {
     _minutes++;
     final now = DateTime.now();
     final dayChanged = now.day != _parsedDay.day || now.month != _parsedDay.month;
-    if (_minutes % 15 == 0) {
+    if (_minutes % 5 == 0) {
       unawaited(refresh());
     } else if (dayChanged) {
       unawaited(_parse());
@@ -176,9 +176,17 @@ class CalendarService {
     return line;
   }
 
+  DateTime _lastRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Called when someone opens the week: fetch again unless it was just done.
+  void refreshIfStale() {
+    if (DateTime.now().difference(_lastRefresh).inSeconds >= 60) unawaited(refresh());
+  }
+
   Future<void> refresh() async {
     if (_busy || _urls.isEmpty) return;
     _busy = true;
+    _lastRefresh = DateTime.now();
     try {
       var got = 0;
       for (var i = 0; i < _urls.length; i++) {

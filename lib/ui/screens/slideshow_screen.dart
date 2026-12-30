@@ -534,6 +534,7 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   }
 
   void _openWeek() {
+    CalendarService.instance.refreshIfStale();
     setState(() => _weekOpen = true);
     _armWeekTimer();
   }
