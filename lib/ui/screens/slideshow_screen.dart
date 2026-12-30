@@ -18,6 +18,8 @@ import '../../infrastructure/services/keep_alive_service.dart';
 import '../../domain/models/photo_entry.dart';
 import '../widgets/photo_slide.dart';
 import '../widgets/clock_overlay.dart';
+import '../widgets/calendar_views.dart';
+import '../../infrastructure/services/calendar_service.dart';
 import '../widgets/photo_info_overlay.dart';
 import '../../infrastructure/services/json_config_service.dart';
 import '../../infrastructure/services/hidden_photos.dart';
@@ -411,6 +413,9 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     PhotoUploadServer.instance.start();
     _wifiTimer?.cancel();
     _wifiTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkWifi());
+    _hadCalendar = CalendarService.instance.hasCalendar;
+    CalendarService.instance.revision.removeListener(_onCalendar);
+    CalendarService.instance.revision.addListener(_onCalendar);
     _checkWifi();
     PhotoUploadServer.instance.received.addListener(_onPhotoReceived);
     PhotoUploadServer.instance.onBatchEnd = () {
@@ -511,6 +516,44 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
   int _receivedBatch = 0;
   String? _banner;
   bool _addPhotosOpen = false;
+
+  // Family calendar: a panel above the clock; a tap opens the week card,
+  // which goes back to the photos on a tap or after a minute (31 Dec 2026).
+  bool _weekOpen = false;
+  bool _hadCalendar = false;
+  Timer? _weekTimer;
+
+  void _onCalendar() {
+    final has = CalendarService.instance.hasCalendar;
+    if (mounted && has != _hadCalendar) setState(() => _hadCalendar = has);
+  }
+
+  void _armWeekTimer() {
+    _weekTimer?.cancel();
+    _weekTimer = Timer(const Duration(seconds: 60), _closeWeek);
+  }
+
+  void _openWeek() {
+    setState(() => _weekOpen = true);
+    _armWeekTimer();
+  }
+
+  void _closeWeek() {
+    _weekTimer?.cancel();
+    if (mounted && _weekOpen) setState(() => _weekOpen = false);
+  }
+
+  double _calendarBottom(ConfigProvider config) {
+    if (!config.showClock || config.clockPosition != 'bottomRight') return 28;
+    switch (config.clockSize) {
+      case 'large':
+        return 297;
+      case 'small':
+        return 76;
+      default:
+        return 92;
+    }
+  }
 
   // "No Wi-Fi" hint: shown on the slideshow while the frame is not on Wi-Fi,
   // so a family member at a new home knows what to do (30 Dec 2026).
@@ -876,6 +919,8 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
     // Remove lifecycle observer
     WidgetsBinding.instance.removeObserver(this);
     _wifiTimer?.cancel();
+    _weekTimer?.cancel();
+    CalendarService.instance.revision.removeListener(_onCalendar);
     
     // Remove config listener
     try {
@@ -1118,6 +1163,20 @@ class _SlideshowScreenState extends State<SlideshowScreen> with TickerProviderSt
             ),
           ),
           
+          // 4a. Family calendar
+          if (CalendarService.instance.hasCalendar && !_weekOpen)
+            Positioned(
+              right: 24,
+              bottom: _calendarBottom(config),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _openWeek,
+                child: const CalendarPanel(),
+              ),
+            ),
+          if (_weekOpen)
+            Positioned.fill(child: WeekCard(onClose: _closeWeek, onTouch: _armWeekTimer)),
+
           // 5. Black overlay when display is "off" (for LCD displays)
           // Uses IgnorePointer so touch events pass through to the layer below
           if (_isDisplayOff && _nightAwakeSince != null && _banner == null)

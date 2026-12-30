@@ -13,6 +13,8 @@ import '../../domain/interfaces/storage_provider.dart';
 import '../../domain/interfaces/sync_provider.dart';
 import '../../infrastructure/repositories/hybrid_photo_repository.dart';
 import '../../infrastructure/services/photo_service.dart';
+import '../../infrastructure/services/calendar_service.dart';
+import '../../infrastructure/services/photo_upload_server.dart' show PhotoUploadServer;
 import '../../infrastructure/services/native_updater_service.dart';
 import '../../infrastructure/services/update_service.dart';
 import '../../infrastructure/services/webdav_source_config.dart';
@@ -453,6 +455,30 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const Divider(),
           const SizedBox(height: 16),
           
+          // === CALENDAR ===
+          _buildSectionHeader('Calendar'),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            title: const Text('Show calendar'),
+            secondary: const Icon(Icons.calendar_today),
+            value: CalendarService.instance.shown,
+            onChanged: (value) async {
+              await CalendarService.instance.setShown(value);
+              if (mounted) setState(() {});
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.link),
+            title: const Text('Calendar link'),
+            subtitle: Text(CalendarService.instance.linkCount > 0
+                ? '${CalendarService.instance.linkCount} connected'
+                : (CalendarService.instance.off ? 'None' : 'Sample calendar')),
+            onTap: _editCalendarLink,
+          ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
           // === CLOCK SETTINGS ===
           _buildSectionHeader(AppLocalizations.of(context)!.sectionClock),
           const SizedBox(height: 8),
@@ -744,6 +770,80 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       );
     }
     // If an update is found, the service shows the prompt via onUpdateAvailable.
+  }
+
+  Future<void> _editCalendarLink() async {
+    final controller = TextEditingController();
+    final address = await PhotoUploadServer.instance.address();
+    if (!mounted) return;
+    String? message;
+    var busy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        Future<void> save(String v) async {
+          setD(() {
+            busy = true;
+            message = null;
+          });
+          final err = await CalendarService.instance.setLinks(v);
+          if (err == null) {
+            if (ctx.mounted) Navigator.of(ctx).pop();
+          } else if (ctx.mounted) {
+            setD(() {
+              busy = false;
+              message = err;
+            });
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Calendar link'),
+          content: SizedBox(
+            width: 760,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: controller,
+                  minLines: 1,
+                  maxLines: 3,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(hintText: 'Paste or type the calendar link', border: OutlineInputBorder()),
+                ),
+                if (address != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Text('From a phone on the same Wi-Fi: $address/calendar'),
+                  ),
+                if (message != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Text(message!, style: const TextStyle(color: Colors.redAccent)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: busy ? null : () => save(''), child: const Text('Remove')),
+            TextButton(onPressed: busy ? null : () => save('sample'), child: const Text('Sample')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () {
+                      if (controller.text.trim().isNotEmpty) save(controller.text);
+                    },
+              child: Text(busy ? 'Checking' : 'Save'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (mounted) setState(() {});
   }
 
   Widget _buildSectionHeader(String title) {

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'calendar_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
@@ -98,6 +100,23 @@ class PhotoUploadServer {
         req.response.headers.set('Cache-Control', 'no-store');
         if (status.value.phase == 'idle') _set('connected');
         req.response.write(_page);
+        await req.response.close();
+        return;
+      }
+      if (req.method == 'GET' && req.uri.path == '/calendar') {
+        final n = CalendarService.instance.linkCount;
+        req.response.headers.contentType = ContentType.html;
+        req.response.headers.set('Cache-Control', 'no-store');
+        req.response.write(_calendarPage.replaceFirst(
+            '__STATE__', n == 0 ? (CalendarService.instance.off ? 'No calendar is showing.' : 'A sample calendar is showing until you add yours.') : (n == 1 ? 'One calendar is connected.' : '$n calendars are connected.')));
+        await req.response.close();
+        return;
+      }
+      if (req.method == 'POST' && req.uri.path == '/calendar') {
+        final body = await utf8.decoder.bind(req).join();
+        final err = await CalendarService.instance.setLinks(body.length > 8000 ? '' : body);
+        req.response.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');
+        req.response.write(err ?? (CalendarService.instance.linkCount > 0 ? 'Done. The calendar is now on the frame.' : (CalendarService.instance.off ? 'Calendar removed.' : 'Done. The sample calendar is showing.')));
         await req.response.close();
         return;
       }
@@ -230,6 +249,38 @@ class PhotoUploadServer {
     }
   }
 
+  static const String _calendarPage = r'''<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendar on the frame</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#10141b;color:#f2f5fa;text-align:center;padding:28px 20px}
+h1{font-size:26px;margin:18px 0 8px}
+p{font-size:17px;line-height:1.45;color:#c3cbdb;margin:8px 0}
+ol{text-align:left;max-width:420px;margin:16px auto;color:#c3cbdb;font-size:16px;line-height:1.55;padding-left:22px}
+textarea{width:100%;max-width:420px;height:120px;font-size:16px;border-radius:12px;padding:12px;box-sizing:border-box;border:0;margin-top:8px}
+button{display:block;width:100%;max-width:420px;margin:14px auto;background:#3b82f6;color:#fff;font-size:20px;font-weight:600;padding:18px;border-radius:16px;border:0}
+button.g{background:transparent;color:#c3cbdb;font-size:17px;border:1px solid #4b5568}
+#s{font-size:19px;min-height:52px;margin-top:14px}
+a{color:#9cc4ff;font-size:17px}
+</style></head><body>
+<h1>Show a calendar on the frame</h1>
+<p id="st">__STATE__</p>
+<ol><li>On a computer, open Google Calendar and go to Settings.</li><li>Click the name of your calendar, then "Integrate calendar".</li><li>Copy the "Secret address in iCal format" and paste it below. For more than one calendar, paste one link per line.</li></ol>
+<textarea id="t" placeholder="Paste the calendar link here" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+<button id="b">Save</button>
+<button id="r" class="g">Remove the calendar</button>
+<button id="d" class="g">Show the sample calendar</button>
+<div id="s"></div>
+<p style="margin-top:26px"><a href="/">Add photos</a></p>
+<script>
+var t=document.getElementById('t'),s=document.getElementById('s');
+function send(v){s.textContent='Checking...';fetch('/calendar',{method:'POST',body:v}).then(function(r){return r.text()}).then(function(x){s.textContent=x;if(x.indexOf('Done')==0||x.indexOf('Calendar removed')==0){t.value='';}}).catch(function(){s.textContent='Could not reach the frame. Check you are on the same Wi-Fi.'});}
+document.getElementById('b').onclick=function(){if(!t.value.trim()){s.textContent='Paste a calendar link first.';return;}send(t.value);};
+document.getElementById('r').onclick=function(){send('');};
+document.getElementById('d').onclick=function(){send('sample');};
+</script></body></html>''';
+
   static const String _page = '''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -249,6 +300,7 @@ input{display:none}
 <input id="f" type="file" accept="image/*" multiple>
 <div id="bar"><div id="fill"></div></div>
 <div id="s"></div>
+<p style="margin-top:34px"><a href="/calendar" style="color:#9cc4ff;font-size:17px">Show a calendar on the frame</a></p>
 <script>
 var f=document.getElementById('f'),s=document.getElementById('s'),btn=document.getElementById('btn'),bar=document.getElementById('bar'),fill=document.getElementById('fill');
 f.onchange=async function(){
