@@ -300,6 +300,55 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
   }
   
+  int? _backupAt; // when the setup was last saved, 0 = never
+  bool _backupAsked = false;
+
+  String _backupLabel(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    return '${d.day} ${m[d.month - 1]} ${d.year}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'am' : 'pm'}';
+  }
+
+  Future<void> _loadBackupInfo() async {
+    try {
+      final v = await const MethodChannel('frame/system').invokeMethod('backupInfo');
+      if (mounted) setState(() => _backupAt = (v as num?)?.toInt() ?? 0);
+    } catch (_) {
+      if (mounted) setState(() => _backupAt = 0);
+    }
+  }
+
+  Future<void> _saveBackup() async {
+    await _saveSettings();
+    var ok = false;
+    try {
+      ok = (await const MethodChannel('frame/system').invokeMethod('backupSave')) == true;
+    } catch (_) {}
+    await _loadBackupInfo();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Setup saved.' : 'Could not save the setup.')));
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Restore saved setup?'),
+        content: Text('Settings and the calendar go back to the copy saved ${_backupLabel(_backupAt ?? 0)}. Photos stay. The frame restarts.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Restore')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await const MethodChannel('frame/system').invokeMethod('backupRestore');
+    } catch (_) {}
+  }
+
   Future<void> _saveSettings() async {
     final config = context.read<ConfigProvider>();
     
@@ -457,6 +506,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           const SizedBox(height: 16),
           
           // === CALENDAR ===
+          if (!_backupAsked) Builder(builder: (_) {
+            _backupAsked = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) => _loadBackupInfo());
+            return const SizedBox.shrink();
+          }),
           _buildSectionHeader('Calendar'),
           const SizedBox(height: 8),
           SwitchListTile(
@@ -475,6 +529,28 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ? '${CalendarService.instance.linkCount} connected'
                 : (CalendarService.instance.off ? 'None' : 'Sample calendar')),
             onTap: _editCalendarLink,
+          ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+
+          // === BACKUP ===
+          _buildSectionHeader('Backup'),
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.save_alt),
+            title: const Text('Save this setup'),
+            subtitle: Text(_backupAt == null
+                ? 'Checking'
+                : (_backupAt == 0 ? 'Nothing saved yet' : 'Saved ${_backupLabel(_backupAt!)}')),
+            onTap: _saveBackup,
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore),
+            title: const Text('Restore saved setup'),
+            subtitle: const Text('Settings and calendar go back to the saved copy. Photos stay.'),
+            enabled: (_backupAt ?? 0) > 0,
+            onTap: _restoreBackup,
           ),
           const SizedBox(height: 24),
           const Divider(),

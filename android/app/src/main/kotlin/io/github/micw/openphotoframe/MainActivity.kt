@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         isCreated = true
         WifiWatchdog.start(this)
+        RescueUpdater.schedule(this)
+        Thread { SetupBackup.ensureFirst(applicationContext) }.start()
         // Full brightness from the first frame, whatever the system setting is
         try {
             val lp = window.attributes
@@ -88,6 +90,17 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("WIFI", e.message, null)
                     }
+                } else if (call.method == "backupInfo") {
+                    result.success(SetupBackup.savedAt(applicationContext))
+                } else if (call.method == "backupSave") {
+                    Thread {
+                        val ok = SetupBackup.save(applicationContext)
+                        runOnUiThread { result.success(ok) }
+                    }.start()
+                } else if (call.method == "backupRestore") {
+                    val ok = SetupBackup.savedAt(applicationContext) > 0
+                    result.success(ok)
+                    if (ok) android.os.Handler(mainLooper).postDelayed({ Thread { SetupBackup.restore(applicationContext) }.start() }, 400)
                 } else if (call.method == "wifiConnected") {
                     try { result.success(WifiWatchdog.onWifi(applicationContext)) }
                     catch (e: Exception) { result.success(true) }
